@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebXR Research Environment</title>
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0d0d0d; overflow: hidden; }
+
+  /* ── HUD overlay ── */
+  #hud {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10;
+  }
+
+  /* Version badge */
+  #version-badge {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.7); color: #fff; padding: 6px 20px; border-radius: 20px;
+    font-size: 13px; letter-spacing: 0.08em; pointer-events: none;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+
+  /* Controls hint */
+  #controls-hint {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.6); color: rgba(255,255,255,0.7); padding: 8px 18px;
+    border-radius: 20px; font-size: 12px; pointer-events: none;
+  }
+
+  /* Avatar Panel */
+  #avatar-panel {
+    position: fixed; top: 50%; left: 20px; transform: translateY(-50%);
+    background: rgba(10,10,10,0.92); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 18px; width: 220px;
+    pointer-events: all; backdrop-filter: blur(12px);
+    color: #fff;
+  }
+  #avatar-panel h2 {
+    font-size: 13px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+    color: rgba(255,255,255,0.5); margin-bottom: 16px;
+  }
+  .option-group { margin-bottom: 14px; }
+  .option-group label {
+    display: block; font-size: 12px; color: rgba(255,255,255,0.45);
+    margin-bottom: 6px; letter-spacing: 0.05em;
+  }
+  .option-row { display: flex; gap: 7px; flex-wrap: wrap; }
+  .opt-btn {
+    padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05);
+    color: #fff; transition: all 0.15s;
+  }
+  .opt-btn:hover:not(:disabled) { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.3); }
+  .opt-btn.active { background: #3b82f6; border-color: #3b82f6; }
+  .opt-btn.locked {
+    opacity: 0.35; cursor: not-allowed; position: relative;
+  }
+  .opt-btn.locked::after {
+    content: '🔒'; font-size: 10px; margin-left: 4px;
+  }
+  .opt-btn.hidden-feature { display: none !important; }
+
+  /* Swatch buttons */
+  .color-swatch {
+    width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+    border: 2px solid transparent; transition: all 0.15s;
+  }
+  .color-swatch.active { border-color: #fff; transform: scale(1.15); }
+  .color-swatch.locked { opacity: 0.3; cursor: not-allowed; }
+
+  /* Version switcher */
+  #version-switcher {
+    position: fixed; top: 16px; right: 20px;
+    pointer-events: all;
+    display: flex; gap: 8px;
+  }
+  .ver-btn {
+    padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(0,0,0,0.7); color: #fff; letter-spacing: 0.06em;
+    transition: all 0.15s;
+  }
+  .ver-btn:hover { background: rgba(255,255,255,0.1); }
+  .ver-btn.active { background: #3b82f6; border-color: #3b82f6; }
+
+  /* Inspect popup */
+  #inspect-popup {
+    position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%);
+    background: rgba(10,10,10,0.9); border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 12px; padding: 14px 20px; color: #fff; font-size: 14px;
+    pointer-events: none; opacity: 0; transition: opacity 0.2s;
+    text-align: center; min-width: 200px;
+  }
+  #inspect-popup.visible { opacity: 1; }
+  #inspect-popup strong { display: block; font-size: 15px; margin-bottom: 4px; }
+  #inspect-popup span { color: rgba(255,255,255,0.55); font-size: 12px; }
+
+  /* Crosshair */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    width: 6px; height: 6px; border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,0.6); pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- Version controls -->
+<div id="version-switcher">
+  <button class="ver-btn active" onclick="setVersion('A')">Version A</button>
+  <button class="ver-btn" onclick="setVersion('B')">Version B</button>
+  <button class="ver-btn" onclick="setVersion('C')">Version C</button>
+</div>
+
+<!-- Version badge -->
+<div id="version-badge">VERSION A — Full Access</div>
+
+<!-- Avatar customization panel -->
+<div id="avatar-panel">
+  <h2>Avatar</h2>
+
+  <div class="option-group">
+    <label>Body Color</label>
+    <div class="option-row" id="color-opts">
+      <div class="color-swatch active" style="background:#3b82f6" data-color="#3b82f6" onclick="setAvatarColor(this)"></div>
+      <div class="color-swatch" style="background:#10b981" data-color="#10b981" onclick="setAvatarColor(this)"></div>
+      <div class="color-swatch" style="background:#f59e0b" data-color="#f59e0b" onclick="setAvatarColor(this)"></div>
+      <div class="color-swatch" style="background:#ef4444" data-color="#ef4444" onclick="setAvatarColor(this)"></div>
+      <div class="color-swatch" style="background:#8b5cf6" data-color="#8b5cf6" onclick="setAvatarColorLocked(this)" data-feature="extra-colors"></div>
+      <div class="color-swatch" style="background:#ec4899" data-color="#ec4899" onclick="setAvatarColorLocked(this)" data-feature="extra-colors"></div>
+    </div>
+  </div>
+
+  <div class="option-group">
+    <label>Shape</label>
+    <div class="option-row" id="shape-opts">
+      <button class="opt-btn active" onclick="setShape('sphere', this)">Sphere</button>
+      <button class="opt-btn" onclick="setShape('box', this)">Box</button>
+      <button class="opt-btn" data-feature="extra-shapes" onclick="setShapeFeature('cylinder', this)">Cylinder</button>
+      <button class="opt-btn" data-feature="extra-shapes" onclick="setShapeFeature('cone', this)">Cone</button>
+    </div>
+  </div>
+
+  <div class="option-group">
+    <label>Accessories</label>
+    <div class="option-row" id="acc-opts">
+      <button class="opt-btn active" onclick="setAcc('none', this)">None</button>
+      <button class="opt-btn" onclick="setAcc('hat', this)">Hat</button>
+      <button class="opt-btn" data-feature="accessories" onclick="setAccFeature('halo', this)">Halo</button>
+      <button class="opt-btn" data-feature="accessories" onclick="setAccFeature('wings', this)">Wings</button>
+    </div>
+  </div>
+
+  <div class="option-group" id="anim-group">
+    <label>Animation</label>
+    <div class="option-row" id="anim-opts">
+      <button class="opt-btn active" onclick="setAnim('spin', this)">Spin</button>
+      <button class="opt-btn" onclick="setAnim('bounce', this)">Bounce</button>
+      <button class="opt-btn" data-feature="animation" onclick="setAnimFeature('pulse', this)">Pulse</button>
+    </div>
+  </div>
+</div>
+
+<!-- Crosshair -->
+<div id="crosshair"></div>
+
+<!-- Inspect popup -->
+<div id="inspect-popup">
+  <strong id="inspect-title"></strong>
+  <span id="inspect-desc"></span>
+</div>
+
+<!-- Controls hint -->
+<div id="controls-hint">WASD / Arrow Keys to move · Mouse to look · Click objects to inspect</div>
+
+<!-- ═══════════════════════════════════════════ A-FRAME SCENE ═══════════════════════════════════════════ -->
+<a-scene
+  id="main-scene"
+  background="color: #0a0a12"
+  fog="type: linear; color: #0a0a12; near: 18; far: 35"
+  renderer="antialias: true; colorManagement: true"
+  vr-mode-ui="enabled: true"
+>
+
+  <!-- Assets -->
+  <a-assets>
+    <a-mixin id="glow" material="emissive: #ffffff; emissiveIntensity: 0.08"></a-mixin>
+  </a-assets>
+
+  <!-- Camera rig -->
+  <a-entity id="rig" position="0 0 7">
+    <a-camera
+      id="cam"
+      wasd-controls="acceleration: 20"
+      look-controls="pointerLockEnabled: true"
+      position="0 1.6 0"
+    ></a-camera>
+  </a-entity>
+
+  <!-- ── FLOOR ── -->
+  <a-plane
+    position="0 0 0" rotation="-90 0 0" width="40" height="40"
+    material="color: #111118; roughness: 0.9; metalness: 0.1"
+  ></a-plane>
+  <!-- Floor grid lines -->
+  <a-entity id="floor-grid">
+    <a-entity position="0 0.01 0">
+      <!-- grid via repeated thin boxes -->
+    </a-entity>
+  </a-entity>
+
+  <!-- ── GALLERY WALLS ── -->
+  <!-- Back wall -->
+  <a-box position="0 3 -12" width="26" height="6" depth="0.2"
+    material="color: #16161f; roughness: 0.95; metalness: 0.05"
+  ></a-box>
+  <!-- Left wall -->
+  <a-box position="-13 3 -2" width="0.2" height="6" depth="20"
+    material="color: #14141c; roughness: 0.95"
+  ></a-box>
+  <!-- Right wall -->
+  <a-box position="13 3 -2" width="0.2" height="6" depth="20"
+    material="color: #14141c; roughness: 0.95"
+  ></a-box>
+  <!-- Ceiling -->
+  <a-box position="0 6 -2" width="26.4" height="0.2" depth="20"
+    material="color: #0f0f17; roughness: 1"
+  ></a-box>
+
+  <!-- ── CEILING LIGHTS ── -->
+  <a-entity position="-6 5.8 -5">
+    <a-box width="3" height="0.05" depth="0.6" material="color: #fff; emissive: #ffffff; emissiveIntensity: 0.8"></a-box>
+    <a-light type="point" color="#d0e8ff" intensity="0.7" distance="10"></a-light>
+  </a-entity>
+  <a-entity position="0 5.8 -5">
+    <a-box width="3" height="0.05" depth="0.6" material="color: #fff; emissive: #ffffff; emissiveIntensity: 0.8"></a-box>
+    <a-light type="point" color="#d0e8ff" intensity="0.7" distance="10"></a-light>
+  </a-entity>
+  <a-entity position="6 5.8 -5">
+    <a-box width="3" height="0.05" depth="0.6" material="color: #fff; emissive: #ffffff; emissiveIntensity: 0.8"></a-box>
+    <a-light type="point" color="#d0e8ff" intensity="0.7" distance="10"></a-light>
+  </a-entity>
+  <a-entity position="-6 5.8 -10">
+    <a-box width="3" height="0.05" depth="0.6" material="color: #fff; emissive: #ffffff; emissiveIntensity: 0.8"></a-box>
+    <a-light type="point" color="#d0e8ff" intensity="0.6" distance="10"></a-light>
+  </a-entity>
+  <a-entity position="6 5.8 -10">
+    <a-box width="3" height="0.05" depth="0.6" material="color: #fff; emissive: #ffffff; emissiveIntensity: 0.8"></a-box>
+    <a-light type="point" color="#d0e8ff" intensity="0.6" distance="10"></a-light>
+  </a-entity>
+
+  <!-- Ambient -->
+  <a-light type="ambient" color="#202030" intensity="1.5"></a-light>
+
+  <!-- ── GALLERY ARTWORK FRAMES ── -->
+  <!-- Left wall art -->
+  <a-entity position="-12.7 3.5 -4">
+    <a-box width="0.12" height="3.2" depth="2.4" material="color: #2a2a35; roughness: 0.8"></a-box>
+    <a-box position="0.2 0 0" width="0.05" height="3" depth="2.2"
+      material="color: #1e3a5f; emissive: #1a3050; emissiveIntensity: 0.3"
+    ></a-box>
+    <a-text position="0.25 1.2 0.5" value="Presence" color="#8ab4d4" align="center" width="2" rotation="0 90 0" font="roboto"></a-text>
+    <a-text position="0.25 0.9 0.5" value="Study I" color="#4a7a9b" align="center" width="1.5" rotation="0 90 0" font="roboto"></a-text>
+  </a-entity>
+
+  <a-entity position="-12.7 3.5 -9">
+    <a-box width="0.12" height="3.2" depth="2.4" material="color: #2a2a35; roughness: 0.8"></a-box>
+    <a-box position="0.2 0 0" width="0.05" height="3" depth="2.2"
+      material="color: #3d1f1f; emissive: #2a1515; emissiveIntensity: 0.3"
+    ></a-box>
+    <a-text position="0.25 1.2 0.5" value="Isolation" color="#d48a8a" align="center" width="2" rotation="0 90 0" font="roboto"></a-text>
+    <a-text position="0.25 0.9 0.5" value="Study II" color="#9b4a4a" align="center" width="1.5" rotation="0 90 0" font="roboto"></a-text>
+  </a-entity>
+
+  <!-- Right wall art -->
+  <a-entity position="12.7 3.5 -4">
+    <a-box width="0.12" height="3.2" depth="2.4" material="color: #2a2a35; roughness: 0.8"></a-box>
+    <a-box position="-0.2 0 0" width="0.05" height="3" depth="2.2"
+      material="color: #1f3d2a; emissive: #152a1a; emissiveIntensity: 0.3"
+    ></a-box>
+    <a-text position="-0.25 1.2 0.5" value="Agency" color="#8ad4a4" align="center" width="2" rotation="0 -90 0" font="roboto"></a-text>
+    <a-text position="-0.25 0.9 0.5" value="Study III" color="#4a9b6a" align="center" width="1.5" rotation="0 -90 0" font="roboto"></a-text>
+  </a-entity>
+
+  <a-entity position="12.7 3.5 -9">
+    <a-box width="0.12" height="3.2" depth="2.4" material="color: #2a2a35; roughness: 0.8"></a-box>
+    <a-box position="-0.2 0 0" width="0.05" height="3" depth="2.2"
+      material="color: #3d3d1f; emissive: #2a2a10; emissiveIntensity: 0.3"
+    ></a-box>
+    <a-text position="-0.25 1.2 0.5" value="Constraint" color="#d4cc8a" align="center" width="2" rotation="0 -90 0" font="roboto"></a-text>
+    <a-text position="-0.25 0.9 0.5" value="Study IV" color="#9b974a" align="center" width="1.5" rotation="0 -90 0" font="roboto"></a-text>
+  </a-entity>
+
+  <!-- ── INTERACTIVE GALLERY OBJECTS ── -->
+  <!-- Object 1: Blue orb -->
+  <a-entity id="obj1" class="gallery-obj"
+    data-title="Orb of Access" data-desc="This object represents full feature access."
+    position="-5 1.2 -9"
+    animation="property: rotation; to: 0 360 0; loop: true; dur: 8000; easing: linear"
+  >
+    <a-sphere radius="0.7" material="color: #3b82f6; emissive: #1d4ed8; emissiveIntensity: 0.3; roughness: 0.2; metalness: 0.6"
+      event-set__click="_event: click; _target: #inspect-popup; visible: true"
+    ></a-sphere>
+    <!-- plinth -->
+    <a-cylinder position="0 -1.0 0" radius="0.35" height="0.6" material="color: #1a1a25; roughness: 0.9"></a-cylinder>
+    <a-cylinder position="0 -1.35 0" radius="0.5" height="0.1" material="color: #222230; roughness: 0.9"></a-cylinder>
+  </a-entity>
+
+  <!-- Object 2: Green pyramid -->
+  <a-entity id="obj2" class="gallery-obj"
+    data-title="Pyramid of Choice" data-desc="Represents choices available to users."
+    position="0 1.4 -10"
+    animation="property: position; to: 0 1.7 -10; loop: true; dir: alternate; dur: 3000; easing: easeInOutSine"
+  >
+    <a-cone radius-bottom="0.7" radius-top="0" height="1.4"
+      material="color: #10b981; emissive: #065f46; emissiveIntensity: 0.3; roughness: 0.3; metalness: 0.5"
+    ></a-cone>
+    <a-cylinder position="0 -1.05 0" radius="0.35" height="0.6" material="color: #1a1a25; roughness: 0.9"></a-cylinder>
+    <a-cylinder position="0 -1.4 0" radius="0.5" height="0.1" material="color: #222230; roughness: 0.9"></a-cylinder>
+  </a-entity>
+
+  <!-- Object 3: Red restricted cube -->
+  <a-entity id="obj3" class="gallery-obj restricted-obj"
+    data-title="Locked Cube" data-desc="This feature is restricted in this version."
+    position="5 1.4 -9"
+    animation="property: rotation; to: 360 360 0; loop: true; dur: 10000; easing: linear"
+  >
+    <a-box width="1.1" height="1.1" depth="1.1"
+      material="color: #ef4444; emissive: #7f1d1d; emissiveIntensity: 0.3; roughness: 0.4; metalness: 0.4"
+    ></a-box>
+    <a-cylinder position="0 -1.05 0" radius="0.35" height="0.6" material="color: #1a1a25; roughness: 0.9"></a-cylinder>
+    <a-cylinder position="0 -1.4 0" radius="0.5" height="0.1" material="color: #222230; roughness: 0.9"></a-cylinder>
+  </a-entity>
+
+  <!-- Object 4: Torus (back center) -->
+  <a-entity id="obj4" class="gallery-obj"
+    data-title="Ring of Possibility" data-desc="Symbolizes open exploration."
+    position="0 2.2 -11.5"
+    animation="property: rotation; to: 360 180 0; loop: true; dur: 12000; easing: linear"
+  >
+    <a-torus radius="0.8" radius-tubular="0.15"
+      material="color: #8b5cf6; emissive: #4c1d95; emissiveIntensity: 0.4; roughness: 0.2; metalness: 0.7"
+    ></a-torus>
+  </a-entity>
+
+  <!-- ── AVATAR DISPLAY AREA ── -->
+  <a-entity id="avatar-stage" position="0 0 2">
+    <!-- Stage platform -->
+    <a-cylinder position="0 0.05 0" radius="1.2" height="0.1" material="color: #1a1a2e; emissive: #0a0a18; emissiveIntensity: 0.5; roughness: 0.5; metalness: 0.3"></a-cylinder>
+    <!-- Stage ring glow -->
+    <a-torus position="0 0.1 0" radius="1.2" radius-tubular="0.03" rotation="90 0 0"
+      material="color: #3b82f6; emissive: #3b82f6; emissiveIntensity: 0.8"
+    ></a-torus>
+    <!-- Avatar body (default sphere) -->
+    <a-sphere id="avatar-body" position="0 1.1 0" radius="0.5"
+      material="color: #3b82f6; roughness: 0.3; metalness: 0.5; emissive: #1d4ed8; emissiveIntensity: 0.2"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 5000; easing: linear"
+    ></a-sphere>
+    <!-- Avatar hat (hidden by default) -->
+    <a-cone id="avatar-hat" position="0 1.75 0" radius-bottom="0.28" radius-top="0.05" height="0.4"
+      material="color: #f59e0b; roughness: 0.5"
+      visible="false"
+    ></a-cone>
+    <!-- Avatar halo -->
+    <a-torus id="avatar-halo" position="0 1.95 0" radius="0.3" radius-tubular="0.04" rotation="0 0 0"
+      material="color: #fbbf24; emissive: #fbbf24; emissiveIntensity: 1"
+      visible="false"
+    ></a-torus>
+    <!-- Spotlight on avatar -->
+    <a-light type="spot" position="0 5 0" rotation="-90 0 0" color="#ffffff" intensity="1.2" angle="25" distance="8"></a-light>
+  </a-entity>
+
+  <!-- ── ENTRY ARCH ── -->
+  <a-entity position="0 0 4.5">
+    <a-box position="-2.5 3 0" width="0.3" height="6" depth="0.3" material="color: #1e1e2a; roughness: 0.9"></a-box>
+    <a-box position="2.5 3 0" width="0.3" height="6" depth="0.3" material="color: #1e1e2a; roughness: 0.9"></a-box>
+    <a-box position="0 6 0" width="5.3" height="0.3" depth="0.3" material="color: #1e1e2a; roughness: 0.9"></a-box>
+    <a-text value="Research Gallery" position="0 5.2 0.2" align="center" color="#8ab4d4" width="6" font="roboto"></a-text>
+  </a-entity>
+
+  <!-- ── LABEL SIGNS on objects ── -->
+  <a-text value="Click to inspect →" position="-5 0.3 -9" color="#4a7a9b" align="center" width="3" font="roboto"></a-text>
+  <a-text value="Click to inspect →" position="0 0.3 -10" color="#4a7a9b" align="center" width="3" font="roboto"></a-text>
+  <a-text value="Click to inspect →" position="5 0.3 -9" color="#9b4a4a" align="center" width="3" font="roboto"></a-text>
+
+  <!-- Raycaster for clicking objects -->
+  <a-entity id="cursor-rig"
+    raycaster="objects: .gallery-obj; far: 15"
+    cursor="rayOrigin: mouse"
+  ></a-entity>
+
+</a-scene>
+
+<script>
+// ══════════════════════════════
+// VERSION CONFIG
+// ══════════════════════════════
+const VERSIONS = {
+  A: {
+    label: "VERSION A — Full Access",
+    features: {
+      "extra-colors":   "unlocked",
+      "extra-shapes":   "unlocked",
+      "accessories":    "unlocked",
+      "animation":      "unlocked",
+    },
+    lockedObjects: []
+  },
+  B: {
+    label: "VERSION B — Limited Features",
+    features: {
+      "extra-colors":   "locked",
+      "extra-shapes":   "locked",
+      "accessories":    "unlocked",
+      "animation":      "locked",
+    },
+    lockedObjects: ["obj3"]
+  },
+  C: {
+    label: "VERSION C — Restricted",
+    features: {
+      "extra-colors":   "hidden",
+      "extra-shapes":   "hidden",
+      "accessories":    "locked",
+      "animation":      "hidden",
+    },
+    lockedObjects: ["obj3", "obj4"]
+  }
+};
+
+let currentVersion = "A";
+
+// ── Read version from URL param ──
+const urlParams = new URLSearchParams(window.location.search);
+const paramVer = urlParams.get("version");
+if (paramVer && VERSIONS[paramVer]) {
+  currentVersion = paramVer;
+}
+
+function setVersion(ver) {
+  currentVersion = ver;
+  const config = VERSIONS[ver];
+
+  // Update badge
+  document.getElementById("version-badge").textContent = config.label;
+
+  // Update version buttons
+  document.querySelectorAll(".ver-btn").forEach(b => {
+    b.classList.toggle("active", b.textContent.trim() === `Version ${ver}`);
+  });
+
+  // Update feature buttons
+  document.querySelectorAll("[data-feature]").forEach(el => {
+    const feat = el.dataset.feature;
+    const state = config.features[feat];
+    el.classList.remove("locked", "hidden-feature", "active");
+    if (state === "locked") {
+      el.classList.add("locked");
+      el.disabled = true;
+    } else if (state === "hidden") {
+      el.classList.add("hidden-feature");
+    } else {
+      el.disabled = false;
+    }
+  });
+
+  // Hide animation group entirely in C
+  document.getElementById("anim-group").style.display =
+    config.features["animation"] === "hidden" ? "none" : "";
+
+  // Update locked 3D objects
+  ["obj1","obj2","obj3","obj4"].forEach(id => {
+    const el = document.querySelector(`#${id} a-sphere, #${id} a-box, #${id} a-cone, #${id} a-torus`);
+    if (!el) return;
+    if (config.lockedObjects.includes(id)) {
+      el.setAttribute("material", "color: #444; roughness: 0.9; metalness: 0.1; emissive: #111; emissiveIntensity: 0.1");
+    } else {
+      // restore defaults
+      const defaults = {
+        obj1: "color: #3b82f6; emissive: #1d4ed8; emissiveIntensity: 0.3; roughness: 0.2; metalness: 0.6",
+        obj2: "color: #10b981; emissive: #065f46; emissiveIntensity: 0.3; roughness: 0.3; metalness: 0.5",
+        obj3: "color: #ef4444; emissive: #7f1d1d; emissiveIntensity: 0.3; roughness: 0.4; metalness: 0.4",
+        obj4: "color: #8b5cf6; emissive: #4c1d95; emissiveIntensity: 0.4; roughness: 0.2; metalness: 0.7"
+      };
+      if (defaults[id]) el.setAttribute("material", defaults[id]);
+    }
+  });
+}
+
+// Init with URL param or default
+window.addEventListener("DOMContentLoaded", () => {
+  setVersion(currentVersion);
+  initClickHandlers();
+});
+
+// ══════════════════════════════
+// AVATAR CONTROLS
+// ══════════════════════════════
+let avatarState = { color: "#3b82f6", shape: "sphere", acc: "none", anim: "spin" };
+
+function setAvatarColor(el) {
+  if (el.classList.contains("locked")) return;
+  document.querySelectorAll(".color-swatch").forEach(s => s.classList.remove("active"));
+  el.classList.add("active");
+  avatarState.color = el.dataset.color;
+  applyAvatarShape();
+}
+
+function setAvatarColorLocked(el) {
+  const feat = el.dataset.feature;
+  const state = VERSIONS[currentVersion].features[feat];
+  if (state === "unlocked") setAvatarColor(el);
+}
+
+function setShape(shape, btn) {
+  document.querySelectorAll("#shape-opts .opt-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  avatarState.shape = shape;
+  applyAvatarShape();
+}
+
+function setShapeFeature(shape, btn) {
+  const feat = btn.dataset.feature;
+  const state = VERSIONS[currentVersion].features[feat];
+  if (state !== "unlocked") return;
+  setShape(shape, btn);
+}
+
+function setAcc(acc, btn) {
+  document.querySelectorAll("#acc-opts .opt-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  avatarState.acc = acc;
+  applyAvatarShape();
+}
+
+function setAccFeature(acc, btn) {
+  const feat = btn.dataset.feature;
+  const state = VERSIONS[currentVersion].features[feat];
+  if (state !== "unlocked") return;
+  setAcc(acc, btn);
+}
+
+function setAnim(anim, btn) {
+  document.querySelectorAll("#anim-opts .opt-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  avatarState.anim = anim;
+  applyAvatarShape();
+}
+
+function setAnimFeature(anim, btn) {
+  const feat = btn.dataset.feature;
+  const state = VERSIONS[currentVersion].features[feat];
+  if (state !== "unlocked") return;
+  setAnim(anim, btn);
+}
+
+function applyAvatarShape() {
+  const body = document.getElementById("avatar-body");
+  const hat  = document.getElementById("avatar-hat");
+  const halo = document.getElementById("avatar-halo");
+
+  // Remove old body
+  body.parentNode.removeChild(body);
+
+  const stage = document.getElementById("avatar-stage");
+  let newBody;
+
+  if (avatarState.shape === "sphere") {
+    newBody = document.createElement("a-sphere");
+    newBody.setAttribute("radius", "0.5");
+  } else if (avatarState.shape === "box") {
+    newBody = document.createElement("a-box");
+    newBody.setAttribute("width", "0.9");
+    newBody.setAttribute("height", "0.9");
+    newBody.setAttribute("depth", "0.9");
+  } else if (avatarState.shape === "cylinder") {
+    newBody = document.createElement("a-cylinder");
+    newBody.setAttribute("radius", "0.4");
+    newBody.setAttribute("height", "1.0");
+  } else if (avatarState.shape === "cone") {
+    newBody = document.createElement("a-cone");
+    newBody.setAttribute("radius-bottom", "0.5");
+    newBody.setAttribute("radius-top", "0.05");
+    newBody.setAttribute("height", "1.0");
+  }
+
+  newBody.id = "avatar-body";
+  newBody.setAttribute("position", "0 1.1 0");
+  newBody.setAttribute("material",
+    `color: ${avatarState.color}; roughness: 0.3; metalness: 0.5; emissive: ${avatarState.color}; emissiveIntensity: 0.15`
+  );
+
+  // Animation
+  if (avatarState.anim === "spin") {
+    newBody.setAttribute("animation", "property: rotation; to: 0 360 0; loop: true; dur: 5000; easing: linear");
+  } else if (avatarState.anim === "bounce") {
+    newBody.setAttribute("animation", "property: position; to: 0 1.5 0; loop: true; dir: alternate; dur: 1000; easing: easeInOutSine");
+  } else if (avatarState.anim === "pulse") {
+    newBody.setAttribute("animation", "property: scale; to: 1.2 1.2 1.2; loop: true; dir: alternate; dur: 800; easing: easeInOutSine");
+  }
+
+  stage.insertBefore(newBody, hat);
+
+  // Accessories
+  hat.setAttribute("visible", avatarState.acc === "hat" ? "true" : "false");
+  halo.setAttribute("visible", avatarState.acc === "halo" ? "true" : "false");
+
+  // Update stage ring color
+  const ring = stage.querySelector("a-torus");
+  if (ring) ring.setAttribute("material", `color: ${avatarState.color}; emissive: ${avatarState.color}; emissiveIntensity: 0.8`);
+}
+
+// ══════════════════════════════
+// CLICK HANDLERS
+// ══════════════════════════════
+let inspectTimer = null;
+
+function initClickHandlers() {
+  document.querySelectorAll(".gallery-obj").forEach(obj => {
+    obj.addEventListener("click", (e) => {
+      const config = VERSIONS[currentVersion];
+      const id = obj.id;
+
+      const popup = document.getElementById("inspect-popup");
+      const title = document.getElementById("inspect-title");
+      const desc  = document.getElementById("inspect-desc");
+
+      if (config.lockedObjects.includes(id)) {
+        title.textContent = "🔒 Locked";
+        desc.textContent  = "This object is restricted in this version.";
+      } else {
+        title.textContent = obj.dataset.title;
+        desc.textContent  = obj.dataset.desc;
+      }
+
+      popup.classList.add("visible");
+      clearTimeout(inspectTimer);
+      inspectTimer = setTimeout(() => popup.classList.remove("visible"), 3000);
+    });
+  });
+}
+</script>
+</body>
+</html>
